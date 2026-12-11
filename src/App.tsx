@@ -34,6 +34,7 @@ export function App() {
   const [strength, setStrength] = useState(100)
   const [neighbourStrength, setNeighbourStrength] = useState(100)
   const [radius, setRadius] = useState(140)
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   useEffect(() => {
     const current = createSession(canvas.current!, setStats)
@@ -106,7 +107,11 @@ export function App() {
             {!ready && <p className="canvas-error">Canvas 2D is unavailable in this browser.</p>}
           </section>
 
-          <aside className="controls" aria-label="Chamber controls">
+          <button type="button" className="mobile-settings" aria-expanded={settingsOpen}
+            aria-controls="chamber-controls" onClick={() => setSettingsOpen(!settingsOpen)}>
+            {settingsOpen ? 'Hide settings' : 'Settings'}
+          </button>
+          <aside id="chamber-controls" className="controls" data-mobile-open={settingsOpen} aria-label="Chamber controls">
             <div className="panel-section">
               <label className="select-label">Experiment
                 <select disabled={!ready} value={mode} onChange={(event) => loadExperiment(event.target.value as Mode)}>
@@ -149,37 +154,43 @@ export function App() {
             </div>
             <fieldset className="panel-section" disabled={!ready}>
               <legend>Physics</legend>
-              <label className="range">
-                <span>Gravity <output>{gravity} px/s²</output></span>
-                <input type="range" min="-200" max="500" step="5" value={gravity}
-                  onChange={(event) => setGravity(event.target.valueAsNumber)} />
-              </label>
-              <label className="range">
-                <span>Restitution <output>{restitution.toFixed(2)}</output></span>
-                <input type="range" min="0" max="1" step="0.01" value={restitution}
-                  onChange={(event) => setRestitution(event.target.valueAsNumber)}
-                  title="How much normal speed is retained after a bounce" />
-              </label>
-              <label className="toggle">
-                Particle collisions <input type="checkbox" checked={collisions} onChange={(event) => setCollisions(event.target.checked)} />
-              </label>
-              {(mode === 'swarm' || mode === 'fluid') && <label className="range">
-                <span>{mode === 'swarm' ? 'Flocking' : 'Fluid'} strength <output>{neighbourStrength}</output></span>
-                <input type="range" min="10" max="250" value={neighbourStrength} onChange={(event) => {
-                  const value = event.target.valueAsNumber
-                  setNeighbourStrength(value)
-                  if (session.current) session.current.simulation.neighbourStrength = value
-                }} />
-              </label>}
-              {mode === 'magnetic' && <p>Charged particles circulate in opposite directions in this stylised field.</p>}
-              {mode === 'fluid' && <p>Short-range pressure and velocity smoothing approximate fluid motion.</p>}
+              <div className="panel-fields">
+                <label className="range">
+                  <span>Gravity <output>{gravity} px/s²</output></span>
+                  <input type="range" min="-200" max="500" step="5" value={gravity}
+                    onChange={(event) => setGravity(event.target.valueAsNumber)} />
+                </label>
+                <label className="range">
+                  <span>Restitution <output>{restitution.toFixed(2)}</output></span>
+                  <input type="range" min="0" max="1" step="0.01" value={restitution}
+                    onChange={(event) => setRestitution(event.target.valueAsNumber)}
+                    title="How much normal speed is retained after a bounce" />
+                </label>
+                <label className="toggle">
+                  <span>Particle collisions</span>
+                  <input type="checkbox" checked={collisions} onChange={(event) => setCollisions(event.target.checked)} />
+                </label>
+                {(mode === 'swarm' || mode === 'fluid') && <label className="range">
+                  <span>{mode === 'swarm' ? 'Flocking' : 'Fluid'} strength <output>{neighbourStrength}</output></span>
+                  <input type="range" min="10" max="250" value={neighbourStrength} onChange={(event) => {
+                    const value = event.target.valueAsNumber
+                    setNeighbourStrength(value)
+                    if (session.current) session.current.simulation.neighbourStrength = value
+                  }} />
+                </label>}
+                {mode === 'magnetic' && <p>Charged particles circulate in opposite directions in this stylised field.</p>}
+                {mode === 'fluid' && <p>Short-range pressure and velocity smoothing approximate fluid motion.</p>}
+              </div>
             </fieldset>
             <fieldset className="panel-section" disabled={!ready}>
               <legend>Rendering</legend>
-              <label className="toggle">
-                Particle glow <input type="checkbox" checked={glow} onChange={(event) => setGlow(event.target.checked)} />
-              </label>
-              <p>Particle capacity <span className="capacity">{stats.count} / {stats.limit}</span></p>
+              <div className="panel-fields">
+                <label className="toggle">
+                  <span>Particle glow</span>
+                  <input type="checkbox" checked={glow} onChange={(event) => setGlow(event.target.checked)} />
+                </label>
+                <p className="capacity-row"><span>Particle capacity</span> <span className="capacity">{stats.count} / {stats.limit}</span></p>
+              </div>
             </fieldset>
           </aside>
         </div>
