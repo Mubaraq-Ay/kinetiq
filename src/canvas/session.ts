@@ -1,6 +1,6 @@
 import { Simulation, STEP } from '../physics/simulation'
-import { bindSpawn, spawnBurst } from './input'
-import { drawParticles } from './render'
+import { bindInput, spawnBurst, type Tool } from './input'
+import { drawForce, drawParticles } from './render'
 
 export interface Stats {
   fps: number
@@ -15,8 +15,9 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
 
   const constrained = matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 4
   const simulation = new Simulation(constrained ? 650 : 1400)
-  let glow = true
+  let glow = false
   let paused = false
+  let tool: Tool = 'spawn'
   let frame = 0
   let previous: number | undefined
   let accumulator = 0
@@ -40,6 +41,8 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
 
   function paint() {
     drawParticles(context!, simulation.width, simulation.height, simulation.particles, glow)
+    for (const source of simulation.sources) drawForce(context!, source)
+    if (simulation.pointerForce) drawForce(context!, simulation.pointerForce)
   }
 
   function tick(now: number) {
@@ -76,7 +79,9 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
   }
 
   const afterSpawn = () => { paint(); publish() }
-  const unbind = bindSpawn(canvas, simulation, afterSpawn)
+  const unbind = bindInput(canvas, simulation, () => tool, afterSpawn, () => {
+    if (paused) paint()
+  })
   const observer = new ResizeObserver(resize)
   observer.observe(canvas)
   window.addEventListener('resize', resize)
@@ -89,6 +94,11 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
 
   return {
     simulation,
+    setTool(value: Tool) {
+      tool = value
+      simulation.pointerForce = undefined
+      paint()
+    },
     setGlow(value: boolean) { glow = value; paint() },
     setPaused(value: boolean) {
       if (paused === value) return

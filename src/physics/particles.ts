@@ -13,7 +13,7 @@ export interface Particle {
   trail?: { x: number; y: number }[]
 }
 
-const palette = ['#c9fb81', '#ecffbf', '#76e0b1', '#51a69b', '#f2fdde']
+const palette = ['#ffffff', '#dddddd', '#b6b6b6', '#989898', '#eeeeee']
 
 export function makeParticle(x: number, y: number, random = Math.random): Particle {
   const radius = 1.3 + random() * 2.5

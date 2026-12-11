@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { makeParticle, type Particle } from '../src/physics/particles.ts'
 import { collide, Simulation, STEP } from '../src/physics/simulation.ts'
+import { applyForce, applyNeighbourForce } from '../src/physics/forces.ts'
 
 function particle(overrides: Partial<Particle> = {}) {
   return { ...makeParticle(25, 25), radius: 2, mass: 1, ...overrides }
@@ -104,4 +105,61 @@ test('lifetime expires, capacity is enforced, and reset reproduces the initial s
   simulation.reset()
   assert.deepEqual(simulation.particles, initial)
   assert.equal(simulation.elapsed, 0)
+})
+
+test('attraction and repulsion are opposite and limited by radius', () => {
+  const body = particle({ x: 0, y: 0 })
+  const source = { x: 20, y: 0, strength: 100, radius: 40 }
+  applyForce(body, { ...source, kind: 'attract' })
+  close(body.ax, 50)
+  applyForce(body, { ...source, kind: 'repel' })
+  close(body.ax, 0)
+  applyForce(body, { ...source, radius: 20, kind: 'attract' })
+  close(body.ax, 0)
+})
+
+test('the softened gravity preset holds a near-circular orbit', () => {
+  const simulation = new Simulation(1)
+  simulation.resize(600, 600)
+  simulation.mode = 'orbit'
+  simulation.reset()
+  const [body] = simulation.particles
+  const [source] = simulation.sources
+  const radius = () => Math.hypot(body.x - source.x, body.y - source.y)
+  const initial = radius()
+  for (let step = 0; step < 4000; step++) {
+    simulation.step(STEP)
+    assert.ok(Math.abs(radius() - initial) < 1)
+  }
+})
+
+test('a magnetic-style source deflects opposite charges in opposite directions', () => {
+  const positive = particle({ x: 20, y: 0, charge: 1 })
+  const negative = particle({ x: 20, y: 0, charge: -1 })
+  const source = { x: 0, y: 0, strength: 60, radius: 40, kind: 'magnetic' } as const
+  applyForce(positive, source)
+  applyForce(negative, source)
+  close(positive.ax, 0)
+  close(positive.ay, 30)
+  close(negative.ay, -30)
+})
+
+test('flocking separates near neighbours, attracts distant ones, and aligns velocities', () => {
+  const a = particle({ x: 0, y: 0 })
+  const near = particle({ x: 7, y: 0 })
+  applyNeighbourForce(a, near, 'swarm', 100, 48)
+  assert.ok(a.ax < 0 && near.ax > 0)
+  a.ax = 0
+  const far = particle({ x: 32, y: 0, vy: 25 })
+  applyNeighbourForce(a, far, 'swarm', 100, 48)
+  assert.ok(a.ax > 0 && a.ay > 0 && far.ay < 0)
+})
+
+test('fluid pressure and viscosity separate and smooth neighbours without adding momentum', () => {
+  const a = particle({ x: 0, y: 0, mass: 2, vy: 30 })
+  const b = particle({ x: 7, y: 0 })
+  applyNeighbourForce(a, b, 'fluid', 100, 15)
+  assert.ok(a.ax < 0 && b.ax > 0 && a.ay < 0 && b.ay > 0)
+  close(a.ax * a.mass + b.ax * b.mass, 0)
+  close(a.ay * a.mass + b.ay * b.mass, 0)
 })

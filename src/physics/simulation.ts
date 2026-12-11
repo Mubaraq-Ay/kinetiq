@@ -1,6 +1,8 @@
 import { makeParticle, seededRandom, type Particle } from './particles.ts'
+import { applyForce, applyNeighbourForce, GRAVITY_SOFTENING, type Force } from './forces.ts'
 
 export const STEP = 1 / 120
+export type Mode = 'chamber' | 'orbit' | 'magnetic' | 'swarm' | 'fluid'
 const SPEED_LIMIT = 900
 
 export function collide(a: Particle, b: Particle, restitution: number) {
@@ -31,6 +33,12 @@ export function collide(a: Particle, b: Particle, restitution: number) {
 
 export class Simulation {
   readonly particles: Particle[] = []
+  readonly sources: Force[] = []
+  pointerForce: Force | undefined
+  mode: Mode = 'chamber'
+  strength = 100
+  neighbourStrength = 100
+  forceRadius = 140
   readonly limit: number
   gravity = 0
   restitution = 0.86
@@ -52,6 +60,10 @@ export class Simulation {
     this.width = Math.max(1, width)
     this.height = Math.max(1, height)
     for (const particle of this.particles) this.contain(particle)
+    for (const source of this.sources) {
+      source.x = Math.min(source.x, this.width)
+      source.y = Math.min(source.y, this.height)
+    }
   }
 
   add(particle: Particle) {
@@ -62,21 +74,40 @@ export class Simulation {
 
   reset() {
     this.particles.length = 0
+    this.sources.length = 0
+    this.pointerForce = undefined
     this.elapsed = 0
     const random = seededRandom(241)
     const extent = Math.min(this.width, this.height)
+    const centerX = this.width / 2
+    const centerY = this.height / 2
+    const orbitalStrength = 1200 * extent
+    if (this.mode === 'orbit') {
+      this.sources.push({ x: centerX, y: centerY, strength: orbitalStrength, radius: 0, kind: 'gravity' })
+    }
+    if (this.mode === 'magnetic') {
+      this.sources.push(
+        { x: centerX * 0.66, y: centerY, strength: 280, radius: extent * 0.44, kind: 'magnetic' },
+        { x: centerX * 1.34, y: centerY, strength: -280, radius: extent * 0.44, kind: 'magnetic' },
+      )
+    }
     for (let i = 0; i < Math.min(this.limit, 240); i++) {
       const angle = random() * 2 * Math.PI
       const distance = 0.45 + random() * 0.55
       const radius = extent * 0.35 * distance
       const x = Math.cos(angle)
       const y = Math.sin(angle)
-      const particle = makeParticle(
-        this.width / 2 + x * radius,
-        this.height * 0.46 + y * radius * 0.74,
-        random,
-      )
-      const speed = 20 + random() * 48
+      const particle = makeParticle(centerX + x * radius, centerY + y * radius * (this.mode === 'orbit' ? 1 : 0.74), random)
+      let speed = 20 + random() * 48
+      if (this.mode === 'orbit') {
+        speed = Math.sqrt(orbitalStrength * radius ** 2 / (radius ** 2 + GRAVITY_SOFTENING ** 2) ** 1.5)
+      }
+      if (this.mode === 'fluid') {
+        particle.x = centerX + (i % 24 - 11.5) * 7
+        particle.y = this.height * 0.24 + Math.floor(i / 24) * 7
+        speed = 0
+      }
+      particle.charge = i % 2 === 0 ? 1 : -1
       particle.vx = -y * speed
       particle.vy = x * speed
       this.add(particle)
@@ -92,6 +123,18 @@ export class Simulation {
       if (particle.lifetime <= 0) continue
       particle.ax = 0
       particle.ay = this.gravity
+      for (const source of this.sources) applyForce(particle, source)
+      if (this.pointerForce) applyForce(particle, this.pointerForce)
+      this.particles[active++] = particle
+      maxRadius = Math.max(maxRadius, particle.radius)
+    }
+    this.particles.length = active
+    const mode = this.mode
+    if (active > 1 && (mode === 'swarm' || mode === 'fluid')) {
+      const radius = mode === 'swarm' ? 48 : 15
+      this.visitNeighbours(radius, (a, b) => applyNeighbourForce(a, b, mode, this.neighbourStrength, radius))
+    }
+    for (const particle of this.particles) {
       particle.vx += particle.ax * dt
       particle.vy += particle.ay * dt
       const speedSquared = particle.vx ** 2 + particle.vy ** 2
@@ -103,12 +146,9 @@ export class Simulation {
       particle.x += particle.vx * dt
       particle.y += particle.vy * dt
       this.contain(particle)
-      this.particles[active++] = particle
-      maxRadius = Math.max(maxRadius, particle.radius)
     }
-    this.particles.length = active
     if (this.collisions && active > 1) {
-      this.resolveNeighbours(Math.max(12, maxRadius * 2))
+      this.visitNeighbours(Math.max(12, maxRadius * 2), (a, b) => collide(a, b, this.restitution))
       for (const particle of this.particles) this.contain(particle)
     }
   }
@@ -130,7 +170,7 @@ export class Simulation {
     }
   }
 
-  private resolveNeighbours(cellSize: number) {
+  private visitNeighbours(cellSize: number, visit: (a: Particle, b: Particle) => void) {
     this.columns = Math.ceil(this.width / cellSize)
     this.rows = Math.ceil(this.height / cellSize)
     const cells = this.columns * this.rows
@@ -158,7 +198,7 @@ export class Simulation {
           for (let a = first; a !== -1; a = this.next[a]) {
             const start = neighbour === cell ? this.next[a] : this.heads[neighbour]
             for (let b = start; b !== -1; b = this.next[b]) {
-              collide(this.particles[a], this.particles[b], this.restitution)
+              visit(this.particles[a], this.particles[b])
             }
           }
         }
