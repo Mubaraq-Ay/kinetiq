@@ -65,6 +65,7 @@ input { accent-color: #fff; cursor: pointer; }
   .workspace { min-height: 0; padding: 0; }
   .experiment { flex: none; margin: 0; padding: 8px clamp(12px, 3vw, 20px); border-bottom: 1px solid var(--line); }
   .desktop-pause { display: none; }
+  .telemetry-quality { display: none; }
   .lab { min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0; }
   .stage { border: 0; }
   .view-controls button { min-width: 44px; min-height: 44px; }

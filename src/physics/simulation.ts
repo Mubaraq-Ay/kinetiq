@@ -40,7 +40,8 @@ export class Simulation {
   strength = 100
   neighbourStrength = 100
   forceRadius = 140
-  readonly limit: number
+  readonly capacity: number
+  private particleLimit: number
   drag = 0
   gravity = 0
   restitution = 0.86
@@ -50,13 +51,23 @@ export class Simulation {
   width = 1
   height = 1
   private heads = new Int32Array(0)
+  private occupied = new Uint32Array(0)
   private next: Int32Array
   private columns = 0
   private rows = 0
 
-  constructor(limit: number) {
-    this.limit = limit
-    this.next = new Int32Array(limit)
+  constructor(capacity: number) {
+    this.capacity = capacity
+    this.particleLimit = capacity
+    this.next = new Int32Array(capacity)
+  }
+
+  get limit() {
+    return this.particleLimit
+  }
+
+  setLimit(limit: number) {
+    this.particleLimit = Math.max(0, Math.min(this.capacity, Math.floor(limit)))
   }
 
   resize(width: number, height: number) {
@@ -158,30 +169,39 @@ export class Simulation {
     this.rows = Math.ceil(this.height / cellSize)
     const cells = this.columns * this.rows
     if (this.heads.length < cells) this.heads = new Int32Array(cells)
-    this.heads.fill(-1, 0, cells)
+    // Occupancy masks let us clear and skip empty cells without scanning every head.
+    const words = Math.ceil(cells / 32)
+    if (this.occupied.length < words) this.occupied = new Uint32Array(words)
+    this.occupied.fill(0, 0, words)
     for (let index = 0; index < this.particles.length; index++) {
       const particle = this.particles[index]
       const column = Math.min(this.columns - 1, Math.floor(particle.x / cellSize))
       const row = Math.min(this.rows - 1, Math.floor(particle.y / cellSize))
       const cell = row * this.columns + column
-      this.next[index] = this.heads[cell]
+      const word = cell >>> 5
+      const mask = 1 << (cell & 31)
+      this.next[index] = this.occupied[word] & mask ? this.heads[cell] : -1
       this.heads[cell] = index
+      this.occupied[word] |= mask
     }
 
-    // Visit nearby cells once per pair, using cell membership from before correction.
-    for (let cell = 0; cell < cells; cell++) {
-      const first = this.heads[cell]
-      if (first === -1) continue
-      const row = Math.floor(cell / this.columns)
-      const column = cell % this.columns
-      for (let y = Math.max(0, row - 1); y <= Math.min(this.rows - 1, row + 1); y++) {
-        for (let x = Math.max(0, column - 1); x <= Math.min(this.columns - 1, column + 1); x++) {
-          const neighbour = y * this.columns + x
-          if (neighbour < cell) continue
-          for (let a = first; a !== -1; a = this.next[a]) {
-            const start = neighbour === cell ? this.next[a] : this.heads[neighbour]
-            for (let b = start; b !== -1; b = this.next[b]) {
-              visit(this.particles[a], this.particles[b])
+    // Visit nearby cells once per pair in ascending cell order.
+    for (let word = 0; word < words; word++) {
+      for (let bits = this.occupied[word]; bits; bits &= bits - 1) {
+        const cell = word * 32 + 31 - Math.clz32(bits & -bits)
+        const first = this.heads[cell]
+        const row = Math.floor(cell / this.columns)
+        const column = cell % this.columns
+        for (let y = row; y <= Math.min(this.rows - 1, row + 1); y++) {
+          const from = y === row ? column : Math.max(0, column - 1)
+          for (let x = from; x <= Math.min(this.columns - 1, column + 1); x++) {
+            const neighbour = y * this.columns + x
+            if (!(this.occupied[neighbour >>> 5] & (1 << (neighbour & 31)))) continue
+            for (let a = first; a !== -1; a = this.next[a]) {
+              const start = neighbour === cell ? this.next[a] : this.heads[neighbour]
+              for (let b = start; b !== -1; b = this.next[b]) {
+                visit(this.particles[a], this.particles[b])
+              }
             }
           }
         }

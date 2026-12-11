@@ -3,8 +3,9 @@ import { createSession, type Stats } from './canvas/session'
 import { defaultSpawnSettings, type SpawnSettings, type Tool } from './canvas/input'
 import { presets, type Mode } from './physics/presets'
 import { defaultEffects, MAX_TRAIL_LENGTH, type EffectSettings } from './canvas/effects'
+import { qualityProfiles, type Quality } from './canvas/quality'
 
-const initialStats: Stats = { fps: 0, count: 0, limit: 0, elapsed: 0, zoom: 1 }
+const initialStats: Stats = { fps: 0, count: 0, limit: 0, elapsed: 0, zoom: 1, quality: 'balanced' }
 const mobileLayout = '(max-width: 750px), (pointer: coarse) and (max-height: 540px)'
 const toolHelp: Record<Tool, string> = {
   spawn: 'Tap to spawn particles, or drag in the direction you want to launch them.',
@@ -58,6 +59,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [mobile, setMobile] = useState(() => matchMedia(mobileLayout).matches)
   const [speed, setSpeed] = useState(1)
+  const [quality, setQuality] = useState<Quality>('auto')
   const [drag, setDrag] = useState(0)
   const [spawnSettings, setSpawnSettings] = useState(defaultSpawnSettings)
 
@@ -136,6 +138,7 @@ export function App() {
           <span className="status"><i data-paused={paused} />{ready ? (paused ? 'Paused' : 'Running') : 'Unavailable'}</span>
           <span><b>{stats.fps || '—'}</b> FPS</span>
           <span><b>{stats.count}</b> particles</span>
+          <span className="telemetry-quality" title="Active simulation quality">{qualityProfiles[stats.quality].label}</span>
         </div>
       </header>
 
@@ -282,6 +285,17 @@ export function App() {
             <fieldset className="panel-section" disabled={!ready}>
               <legend>Rendering</legend>
               <div className="panel-fields">
+                <label className="select-label">Quality
+                  <select value={quality} onChange={(event) => {
+                    const next = event.target.value as Quality
+                    setQuality(next)
+                    session.current?.setQuality(next)
+                  }}>
+                    <option value="auto">Auto</option>
+                    {Object.entries(qualityProfiles).map(([value, profile]) => <option value={value} key={value}>{profile.label}</option>)}
+                  </select>
+                </label>
+                {quality === 'auto' && <p>Active quality <span className="readout">{qualityProfiles[stats.quality].label}</span></p>}
                 {Object.entries(effectLabels).map(([key, label]) => {
                   const effect = key as keyof typeof effectLabels
                   return <label className="toggle" key={key}>
@@ -299,7 +313,8 @@ export function App() {
                     setEffects((current) => ({ ...current, trailLength }))
                   }} />
                 </label>}
-                <p className="capacity-row"><span>Particle capacity</span> <span className="capacity">{stats.count} / {stats.limit}</span></p>
+                <p className="capacity-row"><span>Particles / spawn limit</span> <span className="capacity">{stats.count} / {stats.limit}</span></p>
+                {stats.count > stats.limit && <p>Existing particles stay active. Clear or reset to spawn again.</p>}
               </div>
             </fieldset>
           </SettingsPanel>

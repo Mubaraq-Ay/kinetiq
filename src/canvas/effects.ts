@@ -3,6 +3,7 @@ import type { Simulation } from '../physics/simulation'
 
 export const MAX_TRAIL_LENGTH = 48
 const LINK_RADIUS = 42
+const PARTICLES_PER_STROKE = 48
 
 export const defaultEffects = {
   glow: false,
@@ -71,17 +72,23 @@ export class Effects {
     if (this.settings.trails) {
       ctx.strokeStyle = '#646464'
       ctx.beginPath()
+      const stride = simulation.particles.length > 800 ? 2 : 1
+      let paths = 0
       for (const particle of simulation.particles) {
         const trail = this.trails.get(particle)
         if (!trail) continue
         const count = Math.min(trail.count, this.settings.trailLength)
         const start = (trail.cursor - count + MAX_TRAIL_LENGTH) % MAX_TRAIL_LENGTH
         ctx.moveTo(trail.coordinates[start * 2], trail.coordinates[start * 2 + 1])
-        for (let i = 1; i < count; i++) {
+        for (let i = stride; i < count; i += stride) {
           const offset = (start + i) % MAX_TRAIL_LENGTH * 2
           ctx.lineTo(trail.coordinates[offset], trail.coordinates[offset + 1])
         }
         ctx.lineTo(particle.x, particle.y)
+        if (++paths % PARTICLES_PER_STROKE === 0) {
+          ctx.stroke()
+          ctx.beginPath()
+        }
       }
       ctx.stroke()
     }
@@ -92,6 +99,7 @@ export class Effects {
     if (this.settings.vectors) {
       ctx.strokeStyle = '#acacac'
       ctx.beginPath()
+      let paths = 0
       for (const particle of simulation.particles) {
         const speed = Math.hypot(particle.vx, particle.vy)
         const length = Math.min(38, speed * 0.19)
@@ -105,6 +113,10 @@ export class Effects {
         ctx.moveTo(x - ux * 4 + uy * 2, y - uy * 4 - ux * 2)
         ctx.lineTo(x, y)
         ctx.lineTo(x - ux * 4 - uy * 2, y - uy * 4 + ux * 2)
+        if (++paths % PARTICLES_PER_STROKE === 0) {
+          ctx.stroke()
+          ctx.beginPath()
+        }
       }
       ctx.stroke()
     }
@@ -129,11 +141,15 @@ export class Effects {
     const rows = Math.ceil(height / LINK_RADIUS)
     const cells = columns * rows
     if (this.heads.length < cells) this.heads = new Int32Array(cells)
-    if (this.next.length < particles.length) this.next = new Int32Array(simulation.limit)
+    if (this.next.length < particles.length) this.next = new Int32Array(simulation.capacity)
     this.heads.fill(-1, 0, cells)
     ctx.strokeStyle = '#373737'
     ctx.beginPath()
     for (let i = 0; i < particles.length; i++) {
+      if (i && i % PARTICLES_PER_STROKE === 0) {
+        ctx.stroke()
+        ctx.beginPath()
+      }
       const particle = particles[i]
       const column = Math.min(columns - 1, Math.floor(particle.x / LINK_RADIUS))
       const row = Math.min(rows - 1, Math.floor(particle.y / LINK_RADIUS))

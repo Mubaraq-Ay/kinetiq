@@ -2,6 +2,7 @@ import type { Particle } from '../physics/particles'
 import type { Force } from '../physics/forces'
 
 const speedShades = ['#888', '#aaa', '#c6c6c6', '#e2e2e2', '#fff']
+const PARTICLES_PER_PATH = 48
 
 export function drawForce(context: CanvasRenderingContext2D, force: Force, showField: boolean) {
   context.strokeStyle = '#777'
@@ -28,28 +29,50 @@ export function drawForce(context: CanvasRenderingContext2D, force: Force, showF
   }
 }
 
-export function drawParticles(
-  context: CanvasRenderingContext2D,
-  particles: readonly Particle[],
-  glow: boolean,
-  speedShading: boolean,
-) {
-  if (glow) {
-    context.globalAlpha = 0.1
-    for (const { x, y, radius, color } of particles) {
-      context.fillStyle = color
-      context.beginPath()
-      context.arc(x, y, radius * 2.6, 0, Math.PI * 2)
-      context.fill()
+export class ParticleRenderer {
+  private groups = new Map<string, Particle[]>()
+
+  draw(
+    context: CanvasRenderingContext2D,
+    particles: readonly Particle[],
+    glow: boolean,
+    speedShading: boolean,
+  ) {
+    for (const group of this.groups.values()) group.length = 0
+    for (const particle of particles) {
+      const shade = speedShading
+        ? speedShades[Math.min(speedShades.length - 1, Math.floor(Math.hypot(particle.vx, particle.vy) / 55))]
+        : particle.color
+      let group = this.groups.get(shade)
+      if (!group) {
+        group = []
+        this.groups.set(shade, group)
+      }
+      group.push(particle)
     }
-    context.globalAlpha = 1
+    if (glow) {
+      context.globalAlpha = 0.1
+      this.fillGroups(context, 2.6)
+      context.globalAlpha = 1
+    }
+    this.fillGroups(context, 1)
   }
-  for (const { x, y, radius, color, vx, vy } of particles) {
-    context.fillStyle = speedShading
-      ? speedShades[Math.min(speedShades.length - 1, Math.floor(Math.hypot(vx, vy) / 55))]
-      : color
-    context.beginPath()
-    context.arc(x, y, radius, 0, Math.PI * 2)
-    context.fill()
+
+  private fillGroups(context: CanvasRenderingContext2D, scale: number) {
+    for (const [shade, group] of this.groups) {
+      if (!group.length) continue
+      context.fillStyle = shade
+      for (let start = 0; start < group.length; start += PARTICLES_PER_PATH) {
+        const end = Math.min(group.length, start + PARTICLES_PER_PATH)
+        context.beginPath()
+        for (let index = start; index < end; index++) {
+          const { x, y, radius } = group[index]
+          const size = radius * scale
+          context.moveTo(x + size, y)
+          context.arc(x, y, size, 0, Math.PI * 2)
+        }
+        context.fill()
+      }
+    }
   }
 }

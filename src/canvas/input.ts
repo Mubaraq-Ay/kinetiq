@@ -180,8 +180,7 @@ export function bindInput(
       if (Math.hypot(current.x - last.x, current.y - last.y) >= 8) gesture.path.push(current)
     }
     if (gesture.tool === 'pan') {
-      camera.x += current.x - gesture.current.x
-      camera.y += current.y - gesture.current.y
+      panBetween(gesture.current, current)
     }
     if (simulation.pointerForce) {
       const world = camera.world(current.x, current.y)
@@ -190,6 +189,11 @@ export function bindInput(
     }
     gesture.current = current
     onMove()
+  }
+
+  function panBetween(previous: Point, current: Point) {
+    camera.x += current.x - previous.x
+    camera.y += current.y - previous.y
   }
 
   function cancel() {
@@ -215,7 +219,10 @@ export function bindInput(
     if (event.pointerId !== gesture?.id) return
     const finished = gesture
     cancel()
-    if (event.type === 'pointerup' && finished.tool === 'spawn') {
+    if (event.type === 'pointerup' && finished.tool === 'pan') {
+      panBetween(finished.current, point(event))
+      onChange()
+    } else if (event.type === 'pointerup' && finished.tool === 'spawn') {
       const end = point(event)
       const delta = { x: end.x - finished.start.x, y: end.y - finished.start.y }
       const launch = Math.hypot(delta.x, delta.y) > 5
@@ -224,7 +231,7 @@ export function bindInput(
       const path = launch ? finished.path.map(({ x, y }) => camera.world(x, y)) : undefined
       useTool('spawn', camera.world(finished.start.x, finished.start.y), launch, path)
     } else if (event.type === 'pointerup' && event.pointerType === 'touch'
-      && finished.tool !== 'pan' && finished.tool !== 'attract' && finished.tool !== 'repel') {
+      && finished.tool !== 'attract' && finished.tool !== 'repel') {
       const position = point(event)
       useTool(finished.tool, camera.world(position.x, position.y))
     } else {

@@ -1,9 +1,10 @@
 import { Simulation, STEP } from '../physics/simulation'
 import { bindInput, defaultSpawnSettings, spawnBurst, type Tool } from './input'
-import { drawForce, drawParticles } from './render'
+import { drawForce, ParticleRenderer } from './render'
 import { Camera } from './camera'
 import type { Particle } from '../physics/particles'
 import { Effects, type EffectSettings } from './effects'
+import { AutoQuality, backingRatio, qualityProfiles, type Quality, type QualityLevel } from './quality'
 
 export interface Stats {
   fps: number
@@ -11,6 +12,7 @@ export interface Stats {
   limit: number
   elapsed: number
   zoom: number
+  quality: QualityLevel
   selection?: { mass: number; speed: number; radius: number }
 }
 
@@ -19,10 +21,14 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
   if (!context) return
 
   const constrained = matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 4
-  const simulation = new Simulation(constrained ? 650 : 1400)
+  const simulation = new Simulation(constrained ? qualityProfiles.high.compactLimit : qualityProfiles.high.desktopLimit)
   const camera = new Camera()
   const spawnSettings = { ...defaultSpawnSettings }
   const effects = new Effects()
+  const renderer = new ParticleRenderer()
+  const autoQuality = new AutoQuality(constrained)
+  let qualityMode: Quality = 'auto'
+  let quality = autoQuality.level
   let selected: Particle | undefined
   let speed = 1
   let paused = false
@@ -31,23 +37,31 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
   let previous: number | undefined
   let accumulator = 0
   let frames = 0
+  let paintedFrames = 0
   let sampleTime = 0
+  let workTime = 0
   let fps = 0
+  let nextPaint: number | undefined
+  simulation.setLimit(constrained ? qualityProfiles[quality].compactLimit : qualityProfiles[quality].desktopLimit)
 
   function publish() {
     report({
       fps, count: simulation.particles.length, limit: simulation.limit,
-      elapsed: simulation.elapsed, zoom: camera.zoom,
+      elapsed: simulation.elapsed, zoom: camera.zoom, quality,
       selection: selected && { mass: selected.mass, radius: selected.radius, speed: Math.hypot(selected.vx, selected.vy) },
     })
   }
 
   function resize() {
     const bounds = canvas.getBoundingClientRect()
-    const ratio = Math.min(devicePixelRatio || 1, constrained ? 1.5 : 2)
-    canvas.width = Math.max(1, Math.round(bounds.width * ratio))
-    canvas.height = Math.max(1, Math.round(bounds.height * ratio))
-    simulation.resize(bounds.width, bounds.height)
+    const ratio = backingRatio(bounds.width, bounds.height, devicePixelRatio || 1, quality)
+    const width = Math.max(1, Math.floor(bounds.width * ratio))
+    const height = Math.max(1, Math.floor(bounds.height * ratio))
+    const worldChanged = simulation.width !== bounds.width || simulation.height !== bounds.height
+    if (canvas.width === width && canvas.height === height && !worldChanged) return
+    if (canvas.width !== width) canvas.width = width
+    if (canvas.height !== height) canvas.height = height
+    if (worldChanged) simulation.resize(bounds.width, bounds.height)
     context!.setTransform(canvas.width / simulation.width, 0, 0, canvas.height / simulation.height, 0, 0)
     paint()
   }
@@ -64,7 +78,7 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
       ctx.strokeRect(0, 0, simulation.width, simulation.height)
     }
     effects.drawUnderlay(ctx, simulation, camera.zoom)
-    drawParticles(ctx, simulation.particles, effects.settings.glow, effects.settings.speedShading)
+    renderer.draw(ctx, simulation.particles, effects.settings.glow, effects.settings.speedShading)
     effects.drawOverlay(ctx, simulation, camera.zoom)
     for (const source of simulation.sources) drawForce(ctx, source, effects.settings.fields)
     if (simulation.pointerForce) drawForce(ctx, simulation.pointerForce, effects.settings.fields)
@@ -89,6 +103,7 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
 
   function tick(now: number) {
     const delta = previous === undefined ? 0 : (now - previous) / 1000
+    const began = performance.now()
     previous = now
     if (!paused) {
       accumulator += Math.min(delta, STEP * 6) * speed
@@ -98,28 +113,56 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
         accumulator -= STEP
       }
       if (selected && selected.lifetime <= 0) selected = undefined
-      paint()
+      if (nextPaint === undefined || now >= nextPaint - 1) {
+        paint()
+        const interval = 1000 / qualityProfiles[quality].renderFps
+        const deadline = (nextPaint ?? now) + interval
+        nextPaint = deadline > now ? deadline : now + interval
+        if (delta > 0) paintedFrames++
+      }
     }
     if (delta > 0) {
       frames++
       sampleTime += delta
+      workTime += performance.now() - began
       if (sampleTime >= 0.4) {
-        fps = Math.round(frames / sampleTime)
-        frames = 0
-        sampleTime = 0
+        fps = paused ? 0 : Math.round(paintedFrames / sampleTime)
+        if (!paused && qualityMode === 'auto') {
+          const { glow, trails, connections, vectors, impacts } = effects.settings
+          const renderPressure = simulation.particles.length >= 400 && (glow || trails || connections || vectors || impacts)
+          applyQuality(autoQuality.sample(frames / sampleTime, workTime / frames, renderPressure))
+        }
+        resetSample()
         publish()
       }
     }
     frame = requestAnimationFrame(tick)
   }
 
+  function applyQuality(next: QualityLevel) {
+    if (quality === next) return
+    quality = next
+    nextPaint = undefined
+    const profile = qualityProfiles[quality]
+    simulation.setLimit(constrained ? profile.compactLimit : profile.desktopLimit)
+    resize()
+  }
+
+  function resetSample() {
+    frames = 0
+    paintedFrames = 0
+    sampleTime = 0
+    workTime = 0
+  }
+
   function syncVisibility() {
     cancelAnimationFrame(frame)
     previous = undefined
     accumulator = 0
-    frames = 0
-    sampleTime = 0
-    if (!document.hidden) frame = requestAnimationFrame(tick)
+    nextPaint = undefined
+    resetSample()
+    autoQuality.resetSamples()
+    if (!document.hidden && !paused) frame = requestAnimationFrame(tick)
   }
 
   const afterSpawn = () => { paint(); publish() }
@@ -160,7 +203,15 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
     setPaused(value: boolean) {
       if (paused === value) return
       paused = value
-      accumulator = 0
+      if (paused) fps = 0
+      syncVisibility()
+      publish()
+    },
+    setQuality(value: Quality) {
+      qualityMode = value
+      autoQuality.resetSamples()
+      resetSample()
+      applyQuality(value === 'auto' ? autoQuality.level : value)
       publish()
     },
     setSpeed(value: number) { speed = value; accumulator = 0 },

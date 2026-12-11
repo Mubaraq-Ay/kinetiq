@@ -5,6 +5,7 @@ import { collide, Simulation, STEP } from '../src/physics/simulation.ts'
 import { applyForce, applyNeighbourForce } from '../src/physics/forces.ts'
 import { presets, type Mode } from '../src/physics/presets.ts'
 import { Camera } from '../src/canvas/camera.ts'
+import { AutoQuality, backingRatio, qualityProfiles } from '../src/canvas/quality.ts'
 import { defaultSpawnSettings, explode, spawnBurst } from '../src/canvas/input.ts'
 
 function particle(overrides: Partial<Particle> = {}) {
@@ -261,4 +262,54 @@ test('collision feedback records impacts when enabled without changing physics',
     close(body.vx, baseline[index].vx)
     close(body.x, baseline[index].x)
   }
+})
+
+test('adaptive limits block new particles while preserving existing bodies', () => {
+  const simulation = new Simulation(6)
+  simulation.resize(240, 200)
+  for (let i = 0; i < 4; i++) simulation.add(particle({ x: 20 + i * 20 }))
+  const original = [...simulation.particles]
+  simulation.setLimit(2)
+  simulation.add(particle())
+  assert.deepEqual(simulation.particles, original)
+  simulation.setLimit(999)
+  assert.equal(simulation.limit, 6)
+  simulation.add(particle())
+  assert.equal(simulation.particles.length, 5)
+})
+
+test('automatic quality responds to sustained work and recovers gradually', () => {
+  const quality = new AutoQuality(false)
+  for (let i = 0; i < 8; i++) assert.equal(quality.sample(30, 2), 'balanced')
+  assert.equal(quality.sample(30, 12), 'balanced')
+  assert.equal(quality.sample(30, 12), 'balanced')
+  assert.equal(quality.sample(30, 12), 'eco')
+  for (let i = 0; i < 7; i++) assert.equal(quality.sample(60, 2), 'eco')
+  assert.equal(quality.sample(60, 2), 'balanced')
+  const compact = new AutoQuality(true)
+  for (let i = 0; i < 32; i++) compact.sample(60, 2)
+  assert.equal(compact.level, 'balanced')
+  for (let i = 0; i < 3; i++) compact.sample(15, 2, true)
+  assert.equal(compact.level, 'eco')
+})
+
+test('canvas backing resolution respects device, profile, and total pixel limits', () => {
+  close(backingRatio(390, 840, 3, 'eco'), 1)
+  close(backingRatio(640, 480, 3, 'high'), 2)
+  close(backingRatio(640, 480, 1, 'high'), 1)
+  const ratio = backingRatio(3840, 2160, 3, 'balanced')
+  close(ratio ** 2 * 3840 * 2160, qualityProfiles.balanced.maxPixels)
+})
+
+test('collision search crosses occupancy words without missing an adjacent cell', () => {
+  const simulation = new Simulation(5)
+  simulation.resize(500, 150)
+  simulation.restitution = 1
+  const a = particle({ x: 383, y: 5, vx: 10 })
+  const b = particle({ x: 385, y: 5, vx: -5 })
+  simulation.add(a)
+  simulation.add(b)
+  simulation.step(STEP)
+  close(a.vx, -5)
+  close(b.vx, 10)
 })
