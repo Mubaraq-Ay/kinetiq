@@ -1,0 +1,74 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  color: #e9f0e7;
+  background: #101517;
+  --muted: #9baaa4;
+  --accent: #ccf783;
+  --line: #2b3836;
+  --mono: ui-monospace, "Cascadia Mono", monospace;
+}
+
+.shell { min-height: 100dvh; display: flex; flex-direction: column; }
+.top { min-height: 66px; padding: 0 clamp(16px, 4vw, 64px); border-bottom: 1px solid var(--line); }
+.brand { font-size: 16px; font-weight: 760; letter-spacing: .18em; }
+.brand-mark { display: grid; place-items: center; width: 31px; height: 31px; border-radius: 8px; background: var(--accent); color: #14200f; font-size: 23px; letter-spacing: 0; }
+.technical, .telemetry, output, .capacity { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.telemetry { font-size: 12px; color: var(--muted); }
+.telemetry b { color: #e9f0e7; font-weight: 600; }
+.status { display: flex; align-items: center; gap: 7px; }
+.status i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.status i[data-paused="true"] { background: #ebc27e; }
+.workspace { flex: 1; display: flex; flex-direction: column; padding: 30px clamp(16px, 4vw, 64px) 28px; width: 100%; }
+.experiment { margin-bottom: 21px; }
+.technical { color: var(--muted); text-transform: uppercase; font-size: 10px; letter-spacing: .15em; }
+.experiment .technical { color: var(--accent); }
+h1 { font-size: clamp(25px, 4vw, 44px); line-height: 1.11; font-weight: 650; letter-spacing: -.05em; margin-top: 7px; }
+button { min-height: 42px; padding: 0 15px; border: 1px solid var(--line); border-radius: 7px; font-size: 13px; font-weight: 650; white-space: nowrap; background: #1b2424; transition: background-color .16s ease; }
+button:hover:not(:disabled) { background: #293735; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.primary { min-width: 97px; color: #15200d; background: var(--accent); border-color: transparent; }
+button.primary:hover:not(:disabled) { background: #e0ffad; }
+button span { margin-right: 4px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lab { min-height: 510px; display: grid; grid-template-columns: minmax(0, 1fr) 258px; gap: 14px; flex: 1; }
+.stage { position: relative; min-width: 0; border: 1px solid #30403c; border-radius: 12px; background-color: #0c1515; background-image: radial-gradient(circle, #30423c 1px, transparent 1px), radial-gradient(ellipse at 52% 46%, #172924, transparent 68%); background-position: center; background-size: 24px 24px, 100% 100%; }
+.stage canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border-radius: inherit; touch-action: none; cursor: crosshair; }
+.stage-label, .stage-time, .reticle { position: absolute; pointer-events: none; }
+.stage-label { top: 15px; left: 16px; }
+.stage-time { bottom: 15px; right: 16px; }
+.reticle { left: 50%; top: 50%; transform: translate(-50%, -50%); color: #6e8879; font: 20px var(--mono); }
+.canvas-error { position: absolute; inset: 45% 16px auto; text-align: center; pointer-events: none; }
+.controls { border: 1px solid var(--line); border-radius: 12px; background: #161e20; }
+.panel-section { min-width: 0; padding: 17px; }
+.panel-section + .panel-section { border-top: 1px solid var(--line); }
+.panel-section h2, .panel-section legend { font-size: 14px; font-weight: 680; }
+.panel-section legend { float: left; width: 100%; margin-bottom: 13px; }
+.panel-section p { color: var(--muted); font-size: 12px; line-height: 1.55; margin-top: 10px; }
+.spawn { margin-top: 13px; width: 100%; text-align: left; background: #253426; color: var(--accent); border-color: #3e553c; }
+.range { display: block; margin-bottom: 13px; font-size: 13px; }
+.range span, .toggle { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+output, .capacity { color: var(--accent); font-size: 11px; }
+.range input { width: 100%; height: 23px; margin-top: 4px; }
+.toggle { font-size: 13px; min-height: 28px; }
+.toggle input { width: 18px; height: 18px; }
+input { accent-color: var(--accent); cursor: pointer; }
+.capacity { float: right; }
+
+@media (max-width: 750px) {
+  .top { min-height: 57px; }
+  .workspace { padding-top: 21px; }
+  .lab { grid-template-columns: 1fr; }
+  .stage { min-height: 58dvh; }
+}
+
+@media (max-width: 430px) {
+  .brand { font-size: 13px; gap: 7px; }
+  .brand-mark { width: 25px; height: 25px; font-size: 18px; }
+  .telemetry { gap: 8px; font-size: 10px; }
+  .experiment { flex-wrap: wrap; align-items: flex-start; }
+}
