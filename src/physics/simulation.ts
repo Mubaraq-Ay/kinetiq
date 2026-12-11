@@ -1,8 +1,8 @@
-import { makeParticle, seededRandom, type Particle } from './particles.ts'
-import { applyForce, applyNeighbourForce, GRAVITY_SOFTENING, type Force } from './forces.ts'
+import { presets, seedExperiment, type Mode } from './presets.ts'
+import { type Particle } from './particles.ts'
+import { applyForce, applyNeighbourForce, type Force } from './forces.ts'
 
 export const STEP = 1 / 120
-export type Mode = 'chamber' | 'orbit' | 'magnetic' | 'swarm' | 'fluid'
 const SPEED_LIMIT = 900
 
 export function collide(a: Particle, b: Particle, restitution: number) {
@@ -40,6 +40,7 @@ export class Simulation {
   neighbourStrength = 100
   forceRadius = 140
   readonly limit: number
+  drag = 0
   gravity = 0
   restitution = 0.86
   collisions = true
@@ -77,41 +78,12 @@ export class Simulation {
     this.sources.length = 0
     this.pointerForce = undefined
     this.elapsed = 0
-    const random = seededRandom(241)
-    const extent = Math.min(this.width, this.height)
-    const centerX = this.width / 2
-    const centerY = this.height / 2
-    const orbitalStrength = 1200 * extent
-    if (this.mode === 'orbit') {
-      this.sources.push({ x: centerX, y: centerY, strength: orbitalStrength, radius: 0, kind: 'gravity' })
-    }
-    if (this.mode === 'magnetic') {
-      this.sources.push(
-        { x: centerX * 0.66, y: centerY, strength: 280, radius: extent * 0.44, kind: 'magnetic' },
-        { x: centerX * 1.34, y: centerY, strength: -280, radius: extent * 0.44, kind: 'magnetic' },
-      )
-    }
-    for (let i = 0; i < Math.min(this.limit, 240); i++) {
-      const angle = random() * 2 * Math.PI
-      const distance = 0.45 + random() * 0.55
-      const radius = extent * 0.35 * distance
-      const x = Math.cos(angle)
-      const y = Math.sin(angle)
-      const particle = makeParticle(centerX + x * radius, centerY + y * radius * (this.mode === 'orbit' ? 1 : 0.74), random)
-      let speed = 20 + random() * 48
-      if (this.mode === 'orbit') {
-        speed = Math.sqrt(orbitalStrength * radius ** 2 / (radius ** 2 + GRAVITY_SOFTENING ** 2) ** 1.5)
-      }
-      if (this.mode === 'fluid') {
-        particle.x = centerX + (i % 24 - 11.5) * 7
-        particle.y = this.height * 0.24 + Math.floor(i / 24) * 7
-        speed = 0
-      }
-      particle.charge = i % 2 === 0 ? 1 : -1
-      particle.vx = -y * speed
-      particle.vy = x * speed
-      this.add(particle)
-    }
+    const preset = presets[this.mode]
+    this.gravity = preset.gravity
+    this.restitution = preset.restitution
+    this.collisions = preset.collisions
+    this.drag = preset.drag
+    seedExperiment(this)
   }
 
   step(dt: number) {
@@ -134,9 +106,10 @@ export class Simulation {
       const radius = mode === 'swarm' ? 48 : 15
       this.visitNeighbours(radius, (a, b) => applyNeighbourForce(a, b, mode, this.neighbourStrength, radius))
     }
+    const damping = Math.exp(-this.drag * dt)
     for (const particle of this.particles) {
-      particle.vx += particle.ax * dt
-      particle.vy += particle.ay * dt
+      particle.vx = (particle.vx + particle.ax * dt) * damping
+      particle.vy = (particle.vy + particle.ay * dt) * damping
       const speedSquared = particle.vx ** 2 + particle.vy ** 2
       if (speedSquared > SPEED_LIMIT ** 2) {
         const scale = SPEED_LIMIT / Math.sqrt(speedSquared)

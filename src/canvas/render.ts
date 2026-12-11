@@ -28,12 +28,9 @@ export function drawForce(context: CanvasRenderingContext2D, force: Force) {
 
 export function drawParticles(
   context: CanvasRenderingContext2D,
-  width: number,
-  height: number,
   particles: readonly Particle[],
   glow: boolean,
 ) {
-  context.clearRect(0, 0, width, height)
   if (glow) {
     context.globalAlpha = 0.1
     for (const { x, y, radius, color } of particles) {

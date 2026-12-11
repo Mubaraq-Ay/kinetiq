@@ -1,12 +1,16 @@
 import { Simulation, STEP } from '../physics/simulation'
-import { bindInput, spawnBurst, type Tool } from './input'
+import { bindInput, defaultSpawnSettings, spawnBurst, type Tool } from './input'
 import { drawForce, drawParticles } from './render'
+import { Camera } from './camera'
+import type { Particle } from '../physics/particles'
 
 export interface Stats {
   fps: number
   count: number
   limit: number
   elapsed: number
+  zoom: number
+  selection?: { mass: number; speed: number; radius: number }
 }
 
 export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) => void) {
@@ -15,6 +19,10 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
 
   const constrained = matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 4
   const simulation = new Simulation(constrained ? 650 : 1400)
+  const camera = new Camera()
+  const spawnSettings = { ...defaultSpawnSettings }
+  let selected: Particle | undefined
+  let speed = 1
   let glow = false
   let paused = false
   let tool: Tool = 'spawn'
@@ -26,7 +34,11 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
   let fps = 0
 
   function publish() {
-    report({ fps, count: simulation.particles.length, limit: simulation.limit, elapsed: simulation.elapsed })
+    report({
+      fps, count: simulation.particles.length, limit: simulation.limit,
+      elapsed: simulation.elapsed, zoom: camera.zoom,
+      selection: selected && { mass: selected.mass, radius: selected.radius, speed: Math.hypot(selected.vx, selected.vy) },
+    })
   }
 
   function resize() {
@@ -40,20 +52,48 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
   }
 
   function paint() {
-    drawParticles(context!, simulation.width, simulation.height, simulation.particles, glow)
-    for (const source of simulation.sources) drawForce(context!, source)
-    if (simulation.pointerForce) drawForce(context!, simulation.pointerForce)
+    const ctx = context!
+    ctx.clearRect(0, 0, simulation.width, simulation.height)
+    ctx.save()
+    ctx.translate(camera.x, camera.y)
+    ctx.scale(camera.zoom, camera.zoom)
+    if (camera.zoom !== 1 || camera.x !== 0 || camera.y !== 0) {
+      ctx.strokeStyle = '#555'
+      ctx.lineWidth = 1 / camera.zoom
+      ctx.strokeRect(0, 0, simulation.width, simulation.height)
+    }
+    drawParticles(ctx, simulation.particles, glow)
+    for (const source of simulation.sources) drawForce(ctx, source)
+    if (simulation.pointerForce) drawForce(ctx, simulation.pointerForce)
+    if (selected) {
+      ctx.strokeStyle = '#fff'
+      ctx.lineWidth = 1 / camera.zoom
+      ctx.beginPath()
+      ctx.arc(selected.x, selected.y, selected.radius + 5 / camera.zoom, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+    ctx.restore()
+    const preview = input.preview
+    if (preview) {
+      ctx.strokeStyle = '#fff'
+      ctx.beginPath()
+      ctx.moveTo(preview.start.x, preview.start.y)
+      for (const point of preview.path) ctx.lineTo(point.x, point.y)
+      ctx.lineTo(preview.current.x, preview.current.y)
+      ctx.stroke()
+    }
   }
 
   function tick(now: number) {
     const delta = previous === undefined ? 0 : (now - previous) / 1000
     previous = now
     if (!paused) {
-      accumulator += Math.min(delta, STEP * 6)
+      accumulator += Math.min(delta, STEP * 6) * speed
       while (accumulator >= STEP) {
         simulation.step(STEP)
         accumulator -= STEP
       }
+      if (selected && selected.lifetime <= 0) selected = undefined
       paint()
     }
     if (delta > 0) {
@@ -79,9 +119,11 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
   }
 
   const afterSpawn = () => { paint(); publish() }
-  const unbind = bindInput(canvas, simulation, () => tool, afterSpawn, () => {
-    if (paused) paint()
-  })
+  const input = bindInput(
+    canvas, simulation, camera, () => tool, () => spawnSettings,
+    (particle) => { selected = particle }, afterSpawn,
+    () => { if (paused) paint() },
+  )
   const observer = new ResizeObserver(resize)
   observer.observe(canvas)
   window.addEventListener('resize', resize)
@@ -94,10 +136,12 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
 
   return {
     simulation,
+    spawnSettings,
     setTool(value: Tool) {
+      input.cancel()
       tool = value
-      simulation.pointerForce = undefined
-      paint()
+      selected = undefined
+      afterSpawn()
     },
     setGlow(value: boolean) { glow = value; paint() },
     setPaused(value: boolean) {
@@ -106,14 +150,30 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
       accumulator = 0
       publish()
     },
-    reset() { simulation.reset(); accumulator = 0; afterSpawn() },
-    spawn() { spawnBurst(simulation, simulation.width / 2, simulation.height / 2); afterSpawn() },
+    setSpeed(value: number) { speed = value; accumulator = 0 },
+    clear() {
+      input.cancel()
+      simulation.particles.length = 0
+      selected = undefined
+      afterSpawn()
+    },
+    reset() {
+      input.cancel()
+      simulation.reset()
+      camera.reset()
+      selected = undefined
+      accumulator = 0
+      afterSpawn()
+    },
+    zoom(factor: number) { camera.zoomAt(factor, simulation.width / 2, simulation.height / 2); afterSpawn() },
+    resetView() { input.cancel(); camera.reset(); afterSpawn() },
+    spawn() { spawnBurst(simulation, camera.world(simulation.width / 2, simulation.height / 2), spawnSettings); afterSpawn() },
     dispose() {
       cancelAnimationFrame(frame)
       observer.disconnect()
       window.removeEventListener('resize', resize)
       document.removeEventListener('visibilitychange', syncVisibility)
-      unbind()
+      input.dispose()
     },
   }
 }

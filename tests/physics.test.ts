@@ -3,6 +3,9 @@ import test from 'node:test'
 import { makeParticle, type Particle } from '../src/physics/particles.ts'
 import { collide, Simulation, STEP } from '../src/physics/simulation.ts'
 import { applyForce, applyNeighbourForce } from '../src/physics/forces.ts'
+import { presets, type Mode } from '../src/physics/presets.ts'
+import { Camera } from '../src/canvas/camera.ts'
+import { defaultSpawnSettings, explode, spawnBurst } from '../src/canvas/input.ts'
 
 function particle(overrides: Partial<Particle> = {}) {
   return { ...makeParticle(25, 25), radius: 2, mass: 1, ...overrides }
@@ -162,4 +165,70 @@ test('fluid pressure and viscosity separate and smooth neighbours without adding
   assert.ok(a.ax < 0 && b.ax > 0 && a.ay < 0 && b.ay > 0)
   close(a.ax * a.mass + b.ax * b.mass, 0)
   close(a.ay * a.mass + b.ay * b.mass, 0)
+})
+
+test('each experiment resets physics and seeds the configured particle count', () => {
+  const simulation = new Simulation(350)
+  simulation.resize(800, 600)
+  for (const [mode, preset] of Object.entries(presets)) {
+    simulation.mode = mode as Mode
+    simulation.gravity = -123
+    simulation.reset()
+    assert.equal(simulation.gravity, preset.gravity)
+    assert.equal(simulation.drag, preset.drag)
+    assert.equal(simulation.particles.length, preset.count)
+    assert.ok(simulation.particles.every(({ x, y }) => x > 0 && x < 800 && y > 0 && y < 600))
+  }
+})
+
+test('chaos reproduces the same evolution for the same world and timestep', () => {
+  const simulation = new Simulation(300)
+  simulation.resize(700, 550)
+  simulation.mode = 'chaos'
+  const run = () => {
+    simulation.reset()
+    assert.equal(simulation.sources.length, 4)
+    for (let i = 0; i < 120; i++) simulation.step(STEP)
+    return structuredClone(simulation.particles)
+  }
+  assert.deepEqual(run(), run())
+})
+
+test('drag launch follows the drawn path and adds directional velocity', () => {
+  const simulation = new Simulation(2)
+  simulation.resize(500, 500)
+  const origin = { x: 50, y: 100 }
+  const path = [origin, { x: 100, y: 100 }]
+  spawnBurst(simulation, origin, { ...defaultSpawnSettings, count: 2 }, { x: 50, y: 0 }, false, path)
+  const [first, second] = simulation.particles
+  assert.ok(first.x < 63 && second.x > 87)
+  assert.ok(first.vx > 180 && second.vx > 180)
+})
+
+test('explosion pushes only nearby bodies and respects the spawn count', () => {
+  const simulation = new Simulation(20)
+  simulation.resize(800, 600)
+  const a = particle({ x: 120, y: 100 })
+  const b = particle({ x: 350, y: 100 })
+  simulation.add(a)
+  simulation.add(b)
+  explode(simulation, { x: 100, y: 100 }, { ...defaultSpawnSettings, count: 5 })
+  assert.ok(a.vx > 0)
+  close(a.vy, 0)
+  close(b.vx, 0)
+  assert.equal(simulation.particles.length, 7)
+})
+
+test('zoom keeps the world point under the cursor fixed after panning', () => {
+  const camera = new Camera()
+  camera.x = 20
+  camera.y = -30
+  const original = camera.world(70, 100)
+  camera.zoomAt(2, 70, 100)
+  assert.deepEqual(camera.world(70, 100), original)
+  camera.zoomAt(100, 70, 100)
+  assert.equal(camera.zoom, 4)
+  assert.deepEqual(camera.world(70, 100), original)
+  camera.reset()
+  assert.deepEqual(camera.world(70, 100), { x: 70, y: 100 })
 })
