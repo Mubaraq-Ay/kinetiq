@@ -232,3 +232,33 @@ test('zoom keeps the world point under the cursor fixed after panning', () => {
   camera.reset()
   assert.deepEqual(camera.world(70, 100), { x: 70, y: 100 })
 })
+
+test('a pinch moves the anchored world point with the midpoint', () => {
+  const camera = new Camera()
+  camera.zoomAt(1.5, 70, 100)
+  const original = camera.world(170, 150)
+  camera.transformAt(1.25, 170, 150, 190, 168)
+  const anchored = camera.world(190, 168)
+  close(anchored.x, original.x)
+  close(anchored.y, original.y)
+})
+
+test('collision feedback records impacts when enabled without changing physics', () => {
+  const run = (trackCollisions: boolean) => {
+    const simulation = new Simulation(5)
+    simulation.resize(240, 200)
+    simulation.trackCollisions = trackCollisions
+    simulation.add(particle({ x: 41, vx: 70 }))
+    simulation.add(particle({ x: 45, vx: -70 }))
+    simulation.step(STEP)
+    return simulation.particles
+  }
+  const baseline = run(false)
+  const tracked = run(true)
+  assert.ok(baseline.every(({ lastCollision }) => lastCollision === undefined))
+  for (const [index, body] of tracked.entries()) {
+    close(body.lastCollision!, STEP)
+    close(body.vx, baseline[index].vx)
+    close(body.x, baseline[index].x)
+  }
+})

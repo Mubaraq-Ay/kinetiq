@@ -10,7 +10,7 @@ export interface Particle {
   charge: number
   color: string
   lifetime: number
-  trail?: { x: number; y: number }[]
+  lastCollision?: number
 }
 
 const palette = ['#ffffff', '#dddddd', '#b6b6b6', '#989898', '#eeeeee']

@@ -3,6 +3,7 @@ import { bindInput, defaultSpawnSettings, spawnBurst, type Tool } from './input'
 import { drawForce, drawParticles } from './render'
 import { Camera } from './camera'
 import type { Particle } from '../physics/particles'
+import { Effects, type EffectSettings } from './effects'
 
 export interface Stats {
   fps: number
@@ -21,9 +22,9 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
   const simulation = new Simulation(constrained ? 650 : 1400)
   const camera = new Camera()
   const spawnSettings = { ...defaultSpawnSettings }
+  const effects = new Effects()
   let selected: Particle | undefined
   let speed = 1
-  let glow = false
   let paused = false
   let tool: Tool = 'spawn'
   let frame = 0
@@ -62,9 +63,11 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
       ctx.lineWidth = 1 / camera.zoom
       ctx.strokeRect(0, 0, simulation.width, simulation.height)
     }
-    drawParticles(ctx, simulation.particles, glow)
-    for (const source of simulation.sources) drawForce(ctx, source)
-    if (simulation.pointerForce) drawForce(ctx, simulation.pointerForce)
+    effects.drawUnderlay(ctx, simulation, camera.zoom)
+    drawParticles(ctx, simulation.particles, effects.settings.glow, effects.settings.speedShading)
+    effects.drawOverlay(ctx, simulation, camera.zoom)
+    for (const source of simulation.sources) drawForce(ctx, source, effects.settings.fields)
+    if (simulation.pointerForce) drawForce(ctx, simulation.pointerForce, effects.settings.fields)
     if (selected) {
       ctx.strokeStyle = '#fff'
       ctx.lineWidth = 1 / camera.zoom
@@ -91,6 +94,7 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
       accumulator += Math.min(delta, STEP * 6) * speed
       while (accumulator >= STEP) {
         simulation.step(STEP)
+        effects.sample(simulation)
         accumulator -= STEP
       }
       if (selected && selected.lifetime <= 0) selected = undefined
@@ -143,7 +147,16 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
       selected = undefined
       afterSpawn()
     },
-    setGlow(value: boolean) { glow = value; paint() },
+    setEffects(settings: EffectSettings) {
+      if (!settings.trails && effects.settings.trails) effects.resetTrails()
+      if (!settings.impacts && simulation.trackCollisions) {
+        for (const particle of simulation.particles) particle.lastCollision = undefined
+      }
+      simulation.trackCollisions = settings.impacts
+      effects.settings = settings
+      effects.sample(simulation)
+      paint()
+    },
     setPaused(value: boolean) {
       if (paused === value) return
       paused = value
@@ -154,12 +167,14 @@ export function createSession(canvas: HTMLCanvasElement, report: (stats: Stats) 
     clear() {
       input.cancel()
       simulation.particles.length = 0
+      effects.resetTrails()
       selected = undefined
       afterSpawn()
     },
     reset() {
       input.cancel()
       simulation.reset()
+      effects.resetTrails()
       camera.reset()
       selected = undefined
       accumulator = 0

@@ -29,6 +29,7 @@ export function collide(a: Particle, b: Particle, restitution: number) {
   a.vy -= impulse * invA * ny
   b.vx += impulse * invB * nx
   b.vy += impulse * invB * ny
+  return -speed
 }
 
 export class Simulation {
@@ -44,6 +45,7 @@ export class Simulation {
   gravity = 0
   restitution = 0.86
   collisions = true
+  trackCollisions = false
   elapsed = 0
   width = 1
   height = 1
@@ -121,7 +123,13 @@ export class Simulation {
       this.contain(particle)
     }
     if (this.collisions && active > 1) {
-      this.visitNeighbours(Math.max(12, maxRadius * 2), (a, b) => collide(a, b, this.restitution))
+      this.visitNeighbours(Math.max(12, maxRadius * 2), (a, b) => {
+        const impact = collide(a, b, this.restitution)
+        if (this.trackCollisions && impact && impact >= 35) {
+          a.lastCollision = this.elapsed
+          b.lastCollision = this.elapsed
+        }
+      })
       for (const particle of this.particles) this.contain(particle)
     }
   }
@@ -132,12 +140,14 @@ export class Simulation {
     if (particle.x <= rx || particle.x >= this.width - rx) {
       particle.x = Math.max(rx, Math.min(this.width - rx, particle.x))
       if ((particle.x === rx && particle.vx < 0) || (particle.x === this.width - rx && particle.vx > 0)) {
+        if (this.trackCollisions && Math.abs(particle.vx) >= 35) particle.lastCollision = this.elapsed
         particle.vx *= -this.restitution
       }
     }
     if (particle.y <= ry || particle.y >= this.height - ry) {
       particle.y = Math.max(ry, Math.min(this.height - ry, particle.y))
       if ((particle.y === ry && particle.vy < 0) || (particle.y === this.height - ry && particle.vy > 0)) {
+        if (this.trackCollisions && Math.abs(particle.vy) >= 35) particle.lastCollision = this.elapsed
         particle.vy *= -this.restitution
       }
     }

@@ -8,10 +8,14 @@ export class Camera {
   }
 
   zoomAt(factor: number, x: number, y: number) {
-    const anchor = this.world(x, y)
+    this.transformAt(factor, x, y, x, y)
+  }
+
+  transformAt(factor: number, fromX: number, fromY: number, toX: number, toY: number) {
+    const anchor = this.world(fromX, fromY)
     this.zoom = Math.max(0.5, Math.min(4, this.zoom * factor))
-    this.x = x - anchor.x * this.zoom
-    this.y = y - anchor.y * this.zoom
+    this.x = toX - anchor.x * this.zoom
+    this.y = toY - anchor.y * this.zoom
   }
 
   reset() {

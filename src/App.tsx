@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { createSession, type Stats } from './canvas/session'
 import { defaultSpawnSettings, type SpawnSettings, type Tool } from './canvas/input'
 import { presets, type Mode } from './physics/presets'
+import { defaultEffects, MAX_TRAIL_LENGTH, type EffectSettings } from './canvas/effects'
 
 const initialStats: Stats = { fps: 0, count: 0, limit: 0, elapsed: 0, zoom: 1 }
+const mobileLayout = '(max-width: 750px), (pointer: coarse) and (max-height: 540px)'
 const toolHelp: Record<Tool, string> = {
   spawn: 'Tap to spawn particles, or drag in the direction you want to launch them.',
   attract: 'Press and hold to pull particles toward the pointer.',
@@ -14,6 +16,21 @@ const toolHelp: Record<Tool, string> = {
   select: 'Click or tap a particle to inspect it.',
   pan: 'Drag or use the arrow keys to move the view.',
 }
+const toolLabels: Record<Tool, string> = {
+  spawn: 'Spawn', attract: 'Attract', repel: 'Repel', gravity: 'Gravity source',
+  magnetic: 'Magnetic source', explosion: 'Explosion', select: 'Select particle', pan: 'Pan',
+}
+const effectLabels: Record<Exclude<keyof EffectSettings, 'trailLength'>, string> = {
+  glow: 'Particle glow',
+  trails: 'Motion trails',
+  connections: 'Particle connections',
+  vectors: 'Velocity vectors',
+  speedShading: 'Shade by speed',
+  impacts: 'Collision feedback',
+  grid: 'Grid',
+  fields: 'Field patterns',
+}
+const toolOptions = Object.entries(toolLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)
 
 const spawnControls: { key: keyof SpawnSettings; label: string; min: number; max: number; step: number }[] = [
   { key: 'count', label: 'Particles per burst', min: 1, max: 100, step: 1 },
@@ -25,12 +42,13 @@ const spawnControls: { key: keyof SpawnSettings; label: string; min: number; max
 export function App() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const session = useRef<ReturnType<typeof createSession>>(undefined)
+  const dialog = useRef<HTMLDialogElement>(null)
   const [stats, setStats] = useState(initialStats)
   const [paused, setPaused] = useState(false)
   const [gravity, setGravity] = useState(0)
   const [restitution, setRestitution] = useState(0.86)
   const [collisions, setCollisions] = useState(true)
-  const [glow, setGlow] = useState(false)
+  const [effects, setEffects] = useState(defaultEffects)
   const [ready, setReady] = useState(false)
   const [mode, setMode] = useState<Mode>('chamber')
   const [tool, setTool] = useState<Tool>('spawn')
@@ -38,6 +56,7 @@ export function App() {
   const [neighbourStrength, setNeighbourStrength] = useState(100)
   const [radius, setRadius] = useState(140)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [mobile, setMobile] = useState(() => matchMedia(mobileLayout).matches)
   const [speed, setSpeed] = useState(1)
   const [drag, setDrag] = useState(0)
   const [spawnSettings, setSpawnSettings] = useState(defaultSpawnSettings)
@@ -57,8 +76,33 @@ export function App() {
     current.simulation.collisions = collisions
     current.simulation.drag = drag
     current.setPaused(paused)
-    current.setGlow(glow)
-  }, [gravity, restitution, collisions, drag, paused, glow])
+  }, [gravity, restitution, collisions, drag, paused])
+
+  useEffect(() => {
+    session.current?.setEffects(effects)
+  }, [effects])
+
+  useEffect(() => {
+    const media = matchMedia(mobileLayout)
+    const sync = () => {
+      setMobile(media.matches)
+      if (!media.matches) setSettingsOpen(false)
+    }
+    sync()
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [])
+
+  useEffect(() => {
+    const sheet = dialog.current
+    if (settingsOpen && sheet && !sheet.open) sheet.showModal()
+    if (!settingsOpen && sheet?.open) sheet.close()
+  }, [mobile, settingsOpen])
+
+  function chooseTool(next: Tool) {
+    setTool(next)
+    session.current?.setTool(next)
+  }
 
   function loadExperiment(next: Mode) {
     const current = session.current
@@ -82,6 +126,8 @@ export function App() {
     current.reset()
   }
 
+  const SettingsPanel = mobile ? 'dialog' : 'aside'
+
   return (
     <div className="shell">
       <header className="top flex items-center justify-between">
@@ -101,7 +147,7 @@ export function App() {
           <div className="actions flex gap-2">
             <button disabled={!ready || !stats.count} onClick={() => session.current?.clear()} title="Remove all particles">Clear</button>
             <button disabled={!ready} onClick={() => loadExperiment(mode)} title="Restore the starting particles and physics settings">Reset</button>
-            <button className="primary" disabled={!ready} onClick={() => setPaused(!paused)}>
+            <button className="primary desktop-pause" disabled={!ready} onClick={() => setPaused(!paused)}>
               {paused ? 'Resume' : 'Pause'}
             </button>
           </div>
@@ -122,36 +168,44 @@ export function App() {
             </div>}
             <span className="stage-time" aria-label="Elapsed simulation time">{stats.elapsed.toFixed(1)} s</span>
             {!ready && <p className="canvas-error">Canvas 2D is unavailable in this browser.</p>}
+            {mobile && <div className="mobile-toolbar" role="group" aria-label="Simulation tools">
+              <select aria-label="Canvas tool" disabled={!ready} value={tool} onChange={(event) => chooseTool(event.target.value as Tool)}>
+                {toolOptions}
+              </select>
+              <button disabled={!ready} onClick={() => setPaused(!paused)}>{paused ? 'Resume' : 'Pause'}</button>
+              <button type="button" aria-haspopup="dialog" aria-expanded={settingsOpen} aria-controls="chamber-controls"
+                onClick={() => setSettingsOpen(true)}>Settings</button>
+            </div>}
           </section>
 
-          <button type="button" className="mobile-settings" aria-expanded={settingsOpen}
-            aria-controls="chamber-controls" onClick={() => setSettingsOpen(!settingsOpen)}>
-            {settingsOpen ? 'Hide settings' : 'Settings'}
-          </button>
-          <aside id="chamber-controls" className="controls" data-mobile-open={settingsOpen} aria-label="Chamber controls">
+          <SettingsPanel id="chamber-controls" className="controls" aria-label={mobile ? 'Settings' : 'Chamber controls'}
+            ref={(node) => { dialog.current = node instanceof HTMLDialogElement ? node : null }}
+            onClose={() => setSettingsOpen(false)}
+            onClick={mobile ? (event) => {
+              if (event.target !== event.currentTarget) return
+              const bounds = event.currentTarget.getBoundingClientRect()
+              if (event.clientY < bounds.top || event.clientY > bounds.bottom
+                || event.clientX < bounds.left || event.clientX > bounds.right) setSettingsOpen(false)
+            } : undefined}>
+            {mobile && <div className="sheet-heading">
+              <h2>Settings</h2>
+              <button type="button" onClick={() => setSettingsOpen(false)}>Done</button>
+            </div>}
             <div className="panel-section">
               <label className="select-label">Experiment
                 <select disabled={!ready} value={mode} onChange={(event) => loadExperiment(event.target.value as Mode)}>
                   {Object.entries(presets).map(([value, preset]) => <option key={value} value={value}>{preset.name}</option>)}
                 </select>
               </label>
-              <label className="select-label">Canvas tool
-                <select disabled={!ready} value={tool} onChange={(event) => {
-                  const next = event.target.value as Tool
-                  setTool(next)
-                  session.current?.setTool(next)
-                }}>
-                  <option value="spawn">Spawn</option>
-                  <option value="attract">Attract</option>
-                  <option value="repel">Repel</option>
-                  <option value="gravity">Gravity source</option>
-                  <option value="magnetic">Magnetic source</option>
-                  <option value="explosion">Explosion</option>
-                  <option value="select">Select particle</option>
-                  <option value="pan">Pan</option>
+              {!mobile && <label className="select-label">Canvas tool
+                <select disabled={!ready} value={tool} onChange={(event) => chooseTool(event.target.value as Tool)}>
+                  {toolOptions}
                 </select>
-              </label>
-              <p id="spawn-help">{toolHelp[tool]} {tool !== 'pan' && 'With the canvas focused, use Space or Enter at its center.'}</p>
+              </label>}
+              <p id="spawn-help">
+                {toolHelp[tool]} {mobile ? 'Pinch to zoom or drag with two fingers to pan.'
+                  : tool !== 'pan' && 'With the canvas focused, use Space or Enter at its center.'}
+              </p>
               {tool === 'spawn' && <button className="spawn" disabled={!ready || stats.count >= stats.limit} onClick={() => session.current?.spawn()}>
                 Spawn particles
               </button>}
@@ -228,14 +282,27 @@ export function App() {
             <fieldset className="panel-section" disabled={!ready}>
               <legend>Rendering</legend>
               <div className="panel-fields">
-                <label className="toggle">
-                  <span>Particle glow</span>
-                  <input type="checkbox" checked={glow} onChange={(event) => setGlow(event.target.checked)} />
-                </label>
+                {Object.entries(effectLabels).map(([key, label]) => {
+                  const effect = key as keyof typeof effectLabels
+                  return <label className="toggle" key={key}>
+                    <span>{label}</span>
+                    <input type="checkbox" checked={effects[effect]} onChange={(event) => {
+                      const enabled = event.target.checked
+                      setEffects((current) => ({ ...current, [effect]: enabled }))
+                    }} />
+                  </label>
+                })}
+                {effects.trails && <label className="range">
+                  <span>Trail length <span className="readout" aria-hidden="true">{effects.trailLength}</span></span>
+                  <input type="range" min="4" max={MAX_TRAIL_LENGTH} value={effects.trailLength} onChange={(event) => {
+                    const trailLength = event.target.valueAsNumber
+                    setEffects((current) => ({ ...current, trailLength }))
+                  }} />
+                </label>}
                 <p className="capacity-row"><span>Particle capacity</span> <span className="capacity">{stats.count} / {stats.limit}</span></p>
               </div>
             </fieldset>
-          </aside>
+          </SettingsPanel>
         </div>
       </main>
     </div>

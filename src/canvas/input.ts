@@ -73,9 +73,24 @@ export function bindInput(
   onMove: () => void,
 ) {
   let gesture: { id: number; tool: Tool; start: Point; current: Point; path: Point[] } | undefined
+  const touches = new Map<number, Point>()
+  let pinching = false
+  let previousPinch: { x: number; y: number; distance: number } | undefined
   const point = (event: MouseEvent) => {
     const bounds = canvas.getBoundingClientRect()
     return { x: event.clientX - bounds.left, y: event.clientY - bounds.top }
+  }
+
+  function pinchFrame() {
+    const positions = touches.values()
+    const first = positions.next().value
+    const second = positions.next().value
+    if (!first || !second) return
+    return {
+      x: (first.x + second.x) / 2,
+      y: (first.y + second.y) / 2,
+      distance: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
+    }
   }
 
   function useTool(tool: Tool, position: Point, launch?: Point, path?: readonly Point[]) {
@@ -119,17 +134,45 @@ export function bindInput(
   }
 
   function onPointerDown(event: PointerEvent) {
-    if (!event.isPrimary || event.button !== 0 || gesture) return
+    if (event.button !== 0) return
     const start = point(event)
-    const tool = getTool()
-    if (tool !== 'spawn' && tool !== 'pan') useTool(tool, camera.world(start.x, start.y))
-    if (tool === 'spawn' || tool === 'pan' || simulation.pointerForce) {
-      gesture = { id: event.pointerId, tool, start, current: start, path: [start] }
+    if (event.pointerType === 'touch') {
+      touches.set(event.pointerId, start)
       canvas.setPointerCapture(event.pointerId)
+      if (touches.size >= 2) {
+        gesture = undefined
+        simulation.pointerForce = undefined
+        pinching = true
+        previousPinch = pinchFrame()
+        onChange()
+      }
+      if (pinching) return
+    } else if (!event.isPrimary || gesture || touches.size > 0) {
+      return
+    }
+    const tool = getTool()
+    const heldForce = tool === 'attract' || tool === 'repel'
+    const touch = event.pointerType === 'touch'
+    if (heldForce || (!touch && tool !== 'spawn' && tool !== 'pan')) useTool(tool, camera.world(start.x, start.y))
+    if (touch || tool === 'spawn' || tool === 'pan' || heldForce) {
+      gesture = { id: event.pointerId, tool, start, current: start, path: [start] }
+      if (!touch) canvas.setPointerCapture(event.pointerId)
     }
   }
 
   function onPointerMove(event: PointerEvent) {
+    if (touches.has(event.pointerId)) {
+      touches.set(event.pointerId, point(event))
+      if (pinching) {
+        const next = pinchFrame()
+        if (next && previousPinch) {
+          camera.transformAt(next.distance / previousPinch.distance, previousPinch.x, previousPinch.y, next.x, next.y)
+          onMove()
+        }
+        previousPinch = next
+        return
+      }
+    }
     if (event.pointerId !== gesture?.id) return
     const current = point(event)
     if (gesture.tool === 'spawn' && gesture.path.length < 64) {
@@ -152,11 +195,23 @@ export function bindInput(
   function cancel() {
     const id = gesture?.id
     gesture = undefined
-    if (id !== undefined && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
+    if (id !== undefined && !touches.has(id) && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
+    for (const touchId of touches.keys()) {
+      if (canvas.hasPointerCapture(touchId)) canvas.releasePointerCapture(touchId)
+    }
+    touches.clear()
+    pinching = false
+    previousPinch = undefined
     simulation.pointerForce = undefined
   }
 
   function onPointerEnd(event: PointerEvent) {
+    if (touches.delete(event.pointerId) && pinching) {
+      previousPinch = pinchFrame()
+      pinching = touches.size > 0
+      onChange()
+      return
+    }
     if (event.pointerId !== gesture?.id) return
     const finished = gesture
     cancel()
@@ -168,6 +223,10 @@ export function bindInput(
         : undefined
       const path = launch ? finished.path.map(({ x, y }) => camera.world(x, y)) : undefined
       useTool('spawn', camera.world(finished.start.x, finished.start.y), launch, path)
+    } else if (event.type === 'pointerup' && event.pointerType === 'touch'
+      && finished.tool !== 'pan' && finished.tool !== 'attract' && finished.tool !== 'repel') {
+      const position = point(event)
+      useTool(finished.tool, camera.world(position.x, position.y))
     } else {
       onChange()
     }
