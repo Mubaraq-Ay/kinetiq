@@ -48,5 +48,3 @@ Resetting Chaos reproduces the same evolution at the same chamber size and times
 - [src/canvas/](src/canvas/) owns the animation loop, camera, input, visual effects, and quality control. Physics advances at a fixed 120 Hz timestep independently of React. Auto quality adjusts rendering resolution, frame rate, and how many new particles can spawn while preserving existing particles.
 - [src/App.tsx](src/App.tsx) and [src/styles.css](src/styles.css) define the desktop controls and mobile settings sheet.
 - [tests/physics.test.ts](tests/physics.test.ts) covers motion, collisions, forces, presets, camera transforms, and quality limits.
-
-Desktop browser checks passed in Edge, Firefox, and WebKit. Mobile touch was checked in Edge and WebKit emulation. Physical Android and iOS testing is pending.
